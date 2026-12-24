@@ -1,3 +1,17 @@
+live-boot (1:20210208-deepin2) unstable; urgency=medium
+
+  * Skip non-UOS/Deepin live media when scanning local boot devices
+  * is_deepin_live_media(): mount filesystem.squashfs read-only and
+    check for /etc/os-version (shipped only by deepin-desktop-base), so
+    clonezilla or another Debian live system on a local disk partition
+    is skipped
+  * Only filter local block device scanning in find_livefs(), keeping
+    network/PXE, iSCSI and plain-root live roots working
+  * Fixes installation failure when clonezilla files exist on disk
+    (https://pms.uniontech.com/bug-view-352227.html)
+
+ -- lichenggang <lichenggang@uniontech.com>  Thu, 24 Dec 2026 19:58:59 +0800
+
 live-boot (1:20210208-deepin1) unstable; urgency=medium
 
   * Rebuild with LTO enabled (dpkg vendor feature optimize/lto).

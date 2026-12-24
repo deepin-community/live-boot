@@ -1,0 +1,110 @@
+From: lichenggang <lichenggang@uniontech.com>
+Date: Thu, 24 Dec 2026 19:58:59 +0800
+Subject: [PATCH] fix: skip non-UOS/Deepin live media when scanning local devices
+
+is_live_path() only checks whether a device contains /live/*.squashfs.
+A clonezilla live system (or any other Debian live system) installed on
+a local disk partition has the same layout and may be selected as the
+live medium instead of the installation medium. This makes the
+installation fail because the boot media verification then checks the
+clonezilla partition's grub.cfg and cannot find grub.cfg_sign.
+
+Add is_deepin_live_media() to identify UOS/Deepin live media by
+mounting filesystem.squashfs read-only and checking for /etc/os-version
+inside its rootfs (shipped only by deepin-desktop-base, not present in
+clonezilla). Use this check only in find_livefs() for local block
+device candidates, so network/PXE, iSCSI and plain-root live roots are
+not filtered.
+
+Bug: https://pms.uniontech.com/bug-view-352227.html
+Forwarded: not-needed
+Signed-off-by: lichenggang <lichenggang@uniontech.com>
+---
+diff --git a/components/9990-misc-helpers.sh b/components/9990-misc-helpers.sh
+index 7994ecd..143b73f 100755
+--- a/components/9990-misc-helpers.sh
++++ b/components/9990-misc-helpers.sh
+@@ -15,6 +15,47 @@ is_live_path()
+ 	return 1
+ }
+ 
++is_deepin_live_media()
++{
++	image="${1}/${LIVE_MEDIA_PATH}/filesystem.squashfs"
++
++	[ -f "${image}" ] || return 1
++
++	# Inspect the squashfs itself. /etc/os-version is shipped only by
++	# deepin-desktop-base (UOS/Deepin), not by clonezilla or other
++	# Debian live systems.
++	modprobe -q -b squashfs 2>/dev/null
++	loopdev=$(setup_loop "${image}" "loop" "/sys/block/loop*" '0' '' '-r') || return 1
++	checkdir="/run/live/checkroot"
++	mkdir -p "${checkdir}"
++	if ! mount -t squashfs -o ro,noatime "${loopdev}" "${checkdir}"
++	then
++		losetup -d "${loopdev}" 2>/dev/null
++		return 1
++	fi
++
++	rc=1
++	[ -f "${checkdir}/etc/os-version" ] && rc=0
++
++	umount "${checkdir}" 2>/dev/null
++	losetup -d "${loopdev}" 2>/dev/null
++	return ${rc}
++}
++
++check_deepin_dev()
++{
++	if check_dev "$@" >/dev/null
++	then
++		if is_deepin_live_media "${mountpoint}"
++		then
++			echo "${mountpoint}"
++			return 0
++		fi
++		umount "${mountpoint}" 2>/dev/null
++	fi
++	return 1
++}
++
+ matches_uuid ()
+ {
+ 	if [ "${IGNORE_UUID}" ] || [ ! -e /conf/uuid.conf ]
+@@ -296,7 +337,7 @@ find_livefs ()
+ 			do
+ 				for dev in $(subdevices "${sysblock}")
+ 				do
+-					if check_dev "${dev}"
++					if check_deepin_dev "${dev}"
+ 					then
+ 						return 0
+ 					fi
+@@ -310,7 +351,7 @@ find_livefs ()
+ 			do
+ 				for dev in $(subdevices "${sysblock}")
+ 				do
+-					if check_dev "${dev}"
++					if check_deepin_dev "${dev}"
+ 					then
+ 						return 0
+ 					fi
+@@ -342,7 +383,7 @@ find_livefs ()
+ 
+ 		if /lib/udev/cdrom_id ${devname} > /dev/null
+ 		then
+-			if check_dev "null" "${devname}"
++			if check_deepin_dev "null" "${devname}"
+ 			then
+ 				return 0
+ 			fi
+@@ -350,7 +391,7 @@ find_livefs ()
+ 		then
+ 			for dev in $(subdevices "${sysblock}")
+ 			do
+-				if check_dev "${dev}"
++				if check_deepin_dev "${dev}"
+ 				then
+ 					return 0
+ 				fi
